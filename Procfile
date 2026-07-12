@@ -1,0 +1,1 @@
+web: gunicorn akfa_sayt:app --bind 0.0.0.0:$PORT
