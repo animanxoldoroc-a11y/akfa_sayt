@@ -8,6 +8,7 @@ import os
 import re
 import sqlite3
 import secrets
+import base64
 from datetime import datetime, timedelta
 from functools import wraps
 
@@ -19,6 +20,11 @@ from werkzeug.utils import secure_filename
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # Railway'da persistent volume bo'lsa: DATA_DIR=/data qilib qo'ying
+# MUHIM: agar Railway'da "Volume" ulanmagan bo'lsa, konteyner fayl tizimi
+# har safar qayta ishga tushganda (deploy/restart) TOZALANADI — bu esa
+# akkauntlar, buyurtmalar va rasmlarning "yo'qolib qolishi"ga sabab bo'ladi.
+# Shu sababli Railway'da albatta Volume yarating va uni /data ga ulab,
+# muhit o'zgaruvchisi sifatida DATA_DIR=/data qo'ying.
 DATA_DIR = os.environ.get("DATA_DIR", BASE_DIR)
 DB_PATH = os.path.join(DATA_DIR, "akfa.db")
 UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
@@ -72,6 +78,7 @@ body {
   color: var(--ink);
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
 }
 
 h1, h2, h3, .display {
@@ -388,6 +395,8 @@ tr:last-child td { border-bottom: none; }
   .grid-3, .grid-2, .form-row { grid-template-columns: 1fr; }
   .nav-links { gap: 0.7rem; font-size: 0.88rem; }
   .stat-grid { grid-template-columns: 1fr; }
+  .card-img { height: 150px; }
+  .hero-actions .btn { flex: 1; justify-content: center; }
 }
 
 /* ============================================================
@@ -457,6 +466,22 @@ tr:last-child td { border-bottom: none; }
   padding: 0.15rem 0.6rem; border-radius: 999px;
 }
 
+/* Bildirishnoma qo'ng'iroq belgisi */
+.notif-bell { position: relative; display: inline-flex; align-items: center; gap: 0.3rem; }
+.notif-badge {
+  position: absolute; top: -6px; right: -12px; background: var(--copper); color: #fff;
+  font-size: 0.68rem; font-weight: 800; min-width: 18px; height: 18px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center; padding: 0 4px;
+}
+.notif-list { display: flex; flex-direction: column; gap: 0.7rem; }
+.notif-item {
+  background: var(--white); border-radius: 10px; box-shadow: var(--frame);
+  padding: 0.9rem 1.1rem;
+}
+.notif-item.unread { box-shadow: 0 0 0 2px var(--copper), var(--frame); }
+.notif-item .txt { font-size: 0.92rem; }
+.notif-item .time { font-size: 0.78rem; color: var(--alu); margin-top: 0.25rem; }
+
 /* ─── Mobil moslashuv ─── */
 @media (max-width: 860px) {
   .nav-toggle { display: flex; }
@@ -466,9 +491,9 @@ tr:last-child td { border-bottom: none; }
     flex-direction: column; align-items: stretch; gap: 0;
     padding: 0.5rem 4%; box-shadow: var(--shadow);
   }
-  .nav-links a { padding: 0.8rem 0.4rem; border-bottom: 1px solid #eef2f5; }
+  .nav-links a { padding: 0.9rem 0.4rem; border-bottom: 1px solid #eef2f5; }
   .nav-links a:last-child { border-bottom: none; }
-  .nav-phone { border: none; padding: 0.8rem 0.4rem; text-align: left; border-radius: 0; }
+  .nav-phone { border: none; padding: 0.9rem 0.4rem; text-align: left; border-radius: 0; }
   .nav-phone:hover { background: none; color: var(--copper-dark); }
   .nav-check:checked ~ .nav-links { display: flex; }
   .nav-check:checked ~ .nav-toggle span:nth-child(1) { transform: translateY(8px) rotate(45deg); }
@@ -477,6 +502,7 @@ tr:last-child td { border-bottom: none; }
   .nav-inner { position: relative; }
 
   .fab-wrap { display: flex; }
+  .notif-badge { top: -4px; right: -8px; }
 
   .hero { padding-bottom: 0.5rem; }
   .hero h1 { font-size: 1.55rem; }
@@ -485,6 +511,8 @@ tr:last-child td { border-bottom: none; }
   .admin-main { padding: 1.2rem 4%; }
   table { font-size: 0.85rem; }
   th, td { padding: 0.6rem 0.7rem; }
+  input, select, textarea, .btn { font-size: 1rem; }
+  .btn { padding: 0.85rem 1.4rem; }
 }
 
 """
@@ -512,6 +540,20 @@ TEMPLATES['base.html'] = r"""
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}{{ S.site_name }}{% endblock %} — {{ S.site_name }}</title>
   <meta name="description" content="{{ S.tagline }}">
+  <meta name="keywords" content="{{ S.site_name }}, akfa rom, akfa eshik, akfa deraza, alyumin profil, eshik, deraza, rom">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="{{ request.url_root }}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{ S.site_name }}">
+  <meta property="og:title" content="{{ S.site_name }} — {{ S.tagline }}">
+  <meta property="og:description" content="{{ S.about }}">
+  <meta property="og:url" content="{{ request.url }}">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="{{ S.site_name }}">
+  <meta name="twitter:description" content="{{ S.tagline }}">
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"HomeAndConstructionBusiness","name":{{ S.site_name | tojson }},"telephone":{{ S.phone1 | tojson }},"address":{"@type":"PostalAddress","streetAddress":{{ S.address | tojson }}},"openingHours":{{ S.work_hours | tojson }},"url":{{ request.url_root | tojson }}}
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
@@ -533,6 +575,7 @@ TEMPLATES['base.html'] = r"""
       <a href="{{ url_for('services_page') }}">Xizmatlar</a>
       <a href="{{ url_for('delivery_page') }}">Yetkazib berish</a>
       {% if current_user %}
+        <a href="{{ url_for('notifications_page') }}" class="notif-bell">🔔 Bildirishnoma{% if unread_user_count %}<span class="notif-badge">{{ unread_user_count }}</span>{% endif %}</a>
         <a href="{{ url_for('profile') }}">👤 {{ current_user.first_name }}</a>
         <a href="{{ url_for('logout') }}" title="Chiqish">Chiqish</a>
       {% else %}
@@ -676,7 +719,8 @@ TEMPLATES['index.html'] = r"""
       <div class="card">
         <div class="card-img">
           {% if p.discount %}<span class="discount-badge">−{{ p.discount }}%</span>{% endif %}
-          {% if p.image %}<img src="{{ url_for('media', filename=p.image) }}" alt="{{ p.name }}">
+          {% if p.image_data %}<img src="{{ p.image_data }}" alt="{{ p.name }}">
+          {% elif p.image %}<img src="{{ url_for('media', filename=p.image) }}" alt="{{ p.name }}">
           {% else %}<span class="ph">🪟</span>{% endif %}
         </div>
         <span class="tag">{{ CATEGORIES[p.category] }}</span>
@@ -833,8 +877,8 @@ TEMPLATES['order.html'] = r"""
         </div>
       </div>
 
-      <label for="address">Manzil (yetkazib berish uchun)</label>
-      <input id="address" name="address" placeholder="Shahar, tuman, ko'cha, uy">
+      <label for="address">Manzil (yetkazib berish uchun) <span class="opt">— majburiy</span></label>
+      <input id="address" name="address" placeholder="Shahar, tuman, ko'cha, uy" required>
 
       <label for="note">Izoh <span class="opt">(ixtiyoriy — o'lchamlar, istaklar)</span></label>
       <textarea id="note" name="note" placeholder="Masalan: deraza 1.5 x 1.8 m, 2-qavat"></textarea>
@@ -892,7 +936,8 @@ TEMPLATES['product_detail.html'] = r"""
       <div class="card" style="padding:0.8rem">
         <div class="card-img" style="height:340px;margin:0">
           {% if p.discount %}<span class="discount-badge" style="font-size:1rem">−{{ p.discount }}% chegirma</span>{% endif %}
-          {% if p.image %}<img src="{{ url_for('media', filename=p.image) }}" alt="{{ p.name }}">
+          {% if p.image_data %}<img src="{{ p.image_data }}" alt="{{ p.name }}">
+          {% elif p.image %}<img src="{{ url_for('media', filename=p.image) }}" alt="{{ p.name }}">
           {% else %}<span class="ph" style="font-size:5rem">🪟</span>{% endif %}
         </div>
       </div>
@@ -949,7 +994,8 @@ TEMPLATES['products.html'] = r"""
       <div class="card">
         <div class="card-img">
           {% if p.discount %}<span class="discount-badge">−{{ p.discount }}%</span>{% endif %}
-          {% if p.image %}<img src="{{ url_for('media', filename=p.image) }}" alt="{{ p.name }}">
+          {% if p.image_data %}<img src="{{ p.image_data }}" alt="{{ p.name }}">
+          {% elif p.image %}<img src="{{ url_for('media', filename=p.image) }}" alt="{{ p.name }}">
           {% else %}<span class="ph">🪟</span>{% endif %}
         </div>
         <span class="tag">{{ CATEGORIES[p.category] }}</span>
@@ -1033,6 +1079,32 @@ TEMPLATES['profile.html'] = r"""
 {% endblock %}
 """
 
+TEMPLATES['notifications.html'] = r"""
+{% extends "base.html" %}
+{% block title %}Bildirishnomalar{% endblock %}
+{% block content %}
+<section class="section">
+  <div class="container">
+    <div class="section-head"><h2>Bildirishnomalar</h2></div>
+    {% if items %}
+    <div class="notif-list">
+      {% for n in items %}
+      <div class="notif-item {{ '' if n.is_read else 'unread' }}">
+        <div class="txt">
+          <strong>{{ n.title }}</strong><br>{{ n.body }}
+          <div class="time">{{ n.created_at[:16] | replace('T', ' ') }}</div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="form-card" style="text-align:center"><p>Hozircha bildirishnoma yo'q.</p></div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
+"""
+
 TEMPLATES['services.html'] = r"""
 {% extends "base.html" %}
 {% block title %}Texnik xizmatlar{% endblock %}
@@ -1080,6 +1152,7 @@ TEMPLATES['admin/base.html'] = r"""
       <span class="brand-mark"></span>{{ S.site_name }}
     </a>
     <a href="{{ url_for('admin_dashboard') }}" class="{{ 'active' if request.endpoint == 'admin_dashboard' }}">📊 Bosh sahifa</a>
+    <a href="{{ url_for('admin_notifications') }}" class="{{ 'active' if request.endpoint == 'admin_notifications' }}">🔔 Bildirishnomalar{% if unread_admin_count %} <span class="notif-badge" style="position:static">{{ unread_admin_count }}</span>{% endif %}</a>
     <a href="{{ url_for('admin_orders') }}" class="{{ 'active' if 'admin_order' in request.endpoint }}">📦 Buyurtmalar</a>
     <a href="{{ url_for('admin_products') }}" class="{{ 'active' if 'admin_product' in request.endpoint }}">🪟 Mahsulotlar</a>
     <a href="{{ url_for('admin_services') }}" class="{{ 'active' if 'admin_service' in request.endpoint }}">🔧 Xizmatlar</a>
@@ -1112,6 +1185,28 @@ setTimeout(() => {
 </script>
 </body>
 </html>
+"""
+
+TEMPLATES['admin/notifications.html'] = r"""
+{% extends "admin/base.html" %}
+{% block title %}Bildirishnomalar{% endblock %}
+{% block content %}
+<h1>Bildirishnomalar</h1>
+{% if items %}
+<div class="notif-list">
+  {% for n in items %}
+  <div class="notif-item {{ '' if n.is_read else 'unread' }}">
+    <div class="txt">
+      <strong>{{ n.title }}</strong><br>{{ n.body }}
+      <div class="time">{{ n.created_at[:16] | replace('T', ' ') }}</div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p>Hozircha bildirishnoma yo'q.</p>
+{% endif %}
+{% endblock %}
 """
 
 TEMPLATES['admin/colors.html'] = r"""
@@ -1389,8 +1484,14 @@ TEMPLATES['admin/product_form.html'] = r"""
   <label for="description">Tavsif</label>
   <textarea id="description" name="description">{{ p.description if p else '' }}</textarea>
 
-  <label for="image">Rasm {% if p and p.image %}<span class="opt">(yangi tanlansa, eskisini almashtiradi)</span>{% endif %}</label>
+  <label for="image">Rasm <span class="opt">(maks. 15 MB{% if p and (p.image_data or p.image) %} — yangi tanlansa, eskisini almashtiradi{% endif %})</span></label>
   <input id="image" name="image" type="file" accept="image/*">
+  {% if p and (p.image_data or p.image) %}
+  <div class="card-img" style="height:120px;max-width:200px;margin-bottom:1rem">
+    {% if p.image_data %}<img src="{{ p.image_data }}" alt="joriy rasm">
+    {% else %}<img src="{{ url_for('media', filename=p.image) }}" alt="joriy rasm">{% endif %}
+  </div>
+  {% endif %}
 
   <div class="checkbox-row">
     <input type="checkbox" id="active" name="active" {{ 'checked' if not p or p.active }}>
@@ -1420,7 +1521,8 @@ TEMPLATES['admin/products.html'] = r"""
       <tr>
         <td>{{ p.id }}</td>
         <td>
-          {% if p.image %}<img src="{{ url_for('media', filename=p.image) }}" style="width:52px;height:40px;object-fit:cover;border-radius:6px">
+          {% if p.image_data %}<img src="{{ p.image_data }}" style="width:52px;height:40px;object-fit:cover;border-radius:6px">
+          {% elif p.image %}<img src="{{ url_for('media', filename=p.image) }}" style="width:52px;height:40px;object-fit:cover;border-radius:6px">
           {% else %}🪟{% endif %}
         </td>
         <td><strong>{{ p.name }}</strong></td>
@@ -1691,8 +1793,7 @@ TEMPLATES['admin/users.html'] = r"""
 
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", secrets.token_hex(32))
-app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # 8 MB
+app.config["MAX_CONTENT_LENGTH"] = 15 * 1024 * 1024  # 15 MB (telefon kamera rasmlari uchun)
 
 
 app.jinja_loader = jinja2.DictLoader(TEMPLATES)
@@ -1789,11 +1890,24 @@ def init_db():
         order_id INTEGER,
         created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS notifications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        audience TEXT NOT NULL,           -- admin | user
+        user_id INTEGER,                  -- audience='user' bo'lsa to'ldiriladi
+        title TEXT NOT NULL,
+        body TEXT,
+        is_read INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+    );
     """)
-    # Migratsiya: eski bazada discount ustuni bo'lmasa — qo'shamiz
+    # Migratsiya: eski bazada ba'zi ustunlar bo'lmasa — qo'shamiz
     cols = [r[1] for r in db.execute("PRAGMA table_info(products)")]
     if "discount" not in cols:
         db.execute("ALTER TABLE products ADD COLUMN discount INTEGER NOT NULL DEFAULT 0")
+    if "image_data" not in cols:
+        # Rasmlarni endi to'g'ridan-to'g'ri bazada (base64) saqlaymiz — bu Railway'da
+        # fayl tizimi tiklanganda ham rasmlar yo'qolib qolmasligini ta'minlaydi
+        db.execute("ALTER TABLE products ADD COLUMN image_data TEXT")
 
     # Boshlang'ich sozlamalar
     defaults = {
@@ -1873,6 +1987,29 @@ def init_db():
     db.close()
 
 
+def get_or_create_secret_key():
+    """SECRET_KEY doim bir xil qolishi kerak — aks holda har qayta ishga
+    tushganda (Railway redeploy) barcha foydalanuvchi sessiyalari (kirishlari)
+    bekor bo'lib qoladi. Avval muhit o'zgaruvchisiga, bo'lmasa bazada
+    saqlangan qiymatga qaraymiz; ikkalasi ham bo'lmasa — yaratib, bazaga
+    yozib qo'yamiz (shu bilan keyingi ishga tushirishlarda ham bir xil qoladi).
+    """
+    env_key = os.environ.get("SECRET_KEY")
+    if env_key:
+        return env_key
+    dbc = sqlite3.connect(DB_PATH)
+    dbc.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+    row = dbc.execute("SELECT value FROM settings WHERE key='_secret_key'").fetchone()
+    if row and row[0]:
+        key = row[0]
+    else:
+        key = secrets.token_hex(32)
+        dbc.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('_secret_key',?)", (key,))
+        dbc.commit()
+    dbc.close()
+    return key
+
+
 # ─────────────────────── Yordamchilar ───────────────────────
 
 CATEGORIES = {"rom": "Romlar", "eshik": "Eshiklar", "deraza": "Derazalar"}
@@ -1882,7 +2019,8 @@ STATUSES = {"yangi": "Yangi", "qabul": "Qabul qilindi", "jarayonda": "Jarayonda"
 
 def get_settings():
     db = get_db()
-    return {r["key"]: r["value"] for r in db.execute("SELECT key,value FROM settings")}
+    return {r["key"]: r["value"] for r in db.execute("SELECT key,value FROM settings")
+            if not r["key"].startswith("_")}
 
 
 def set_setting(key, value):
@@ -1892,12 +2030,19 @@ def set_setting(key, value):
 
 
 def normalize_phone(raw):
+    """Raqamni doimiy, bir xil shaklga keltiradi: +998XXXXXXXXX.
+    Foydalanuvchi "+998 90 123 45 67", "998901234567", "90 123 45 67",
+    "8-998-90-123-45-67" — qanday yozmasin, natija bir xil bo'ladi, shu
+    sababli bir xil raqamdan har doim bitta akkauntga kirib, eski
+    buyurtmalar saqlanib qoladi.
+    """
     digits = re.sub(r"\D", "", raw or "")
-    if len(digits) == 9:
-        digits = "998" + digits
-    if len(digits) == 12 and digits.startswith("998"):
-        return "+" + digits
-    return None
+    if len(digits) < 9:
+        return None
+    last9 = digits[-9:]
+    if last9[0] == "0":
+        return None
+    return "+998" + last9
 
 
 def fmt_price(v):
@@ -1925,14 +2070,38 @@ def eff_price(row):
 app.jinja_env.globals["eff"] = eff_price
 
 
+def notify_admin(title, body=""):
+    get_db().execute(
+        "INSERT INTO notifications(audience,user_id,title,body,created_at) "
+        "VALUES('admin',NULL,?,?,?)",
+        (title, body, datetime.now().isoformat(timespec="seconds")))
+
+
+def notify_user(user_id, title, body=""):
+    get_db().execute(
+        "INSERT INTO notifications(audience,user_id,title,body,created_at) "
+        "VALUES('user',?,?,?,?)",
+        (user_id, title, body, datetime.now().isoformat(timespec="seconds")))
+
+
 @app.context_processor
 def inject_globals():
     ctx = {"S": get_settings(), "CATEGORIES": CATEGORIES, "STATUSES": STATUSES}
     uid = session.get("user_id")
     ctx["current_user"] = None
+    ctx["unread_user_count"] = 0
+    ctx["unread_admin_count"] = 0
     if uid:
         ctx["current_user"] = get_db().execute(
             "SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+        if ctx["current_user"]:
+            ctx["unread_user_count"] = get_db().execute(
+                "SELECT COUNT(*) c FROM notifications WHERE audience='user' "
+                "AND user_id=? AND is_read=0", (uid,)).fetchone()["c"]
+    if session.get("admin_id"):
+        ctx["unread_admin_count"] = get_db().execute(
+            "SELECT COUNT(*) c FROM notifications WHERE audience='admin' "
+            "AND is_read=0").fetchone()["c"]
     return ctx
 
 
@@ -1955,15 +2124,24 @@ def admin_required(f):
     return w
 
 
-def save_image(file):
+def save_image_b64(file):
+    """Yuklangan rasmni to'g'ridan-to'g'ri bazaga (base64 ko'rinishida) saqlaydi.
+    Bu Railway kabi platformalarda konteyner fayl tizimi tiklanganda ham
+    (Volume ulanmagan bo'lsa ham) rasmlar yo'qolib qolmasligini ta'minlaydi,
+    chunki rasm endi diskdagi faylda emas, ma'lumotlar bazasida saqlanadi.
+    """
     if not file or not file.filename:
         return None
-    ext = file.filename.rsplit(".", 1)[-1].lower()
+    fname = file.filename
+    ext = fname.rsplit(".", 1)[-1].lower() if "." in fname else ""
     if ext not in ALLOWED_EXT:
         return None
-    name = f"{secrets.token_hex(8)}.{ext}"
-    file.save(os.path.join(UPLOAD_DIR, secure_filename(name)))
-    return name
+    raw = file.read()
+    if not raw:
+        return None
+    mime = "jpeg" if ext == "jpg" else ext
+    b64 = base64.b64encode(raw).decode("ascii")
+    return f"data:image/{mime};base64,{b64}"
 
 
 from flask import send_from_directory
@@ -1972,6 +2150,37 @@ from flask import send_from_directory
 @app.route("/media/<path:filename>")
 def media(filename):
     return send_from_directory(UPLOAD_DIR, filename)
+
+
+@app.errorhandler(413)
+def too_large(e):
+    flash("Fayl juda katta (maksimal 15 MB). Rasmni biroz siqib qayta yuklab ko'ring.", "error")
+    return redirect(request.referrer or url_for("index"))
+
+
+@app.route("/robots.txt")
+def robots_txt():
+    body = "User-agent: *\nAllow: /\nSitemap: " + url_for('sitemap_xml', _external=True)
+    return Response(body, mimetype="text/plain")
+
+
+@app.route("/sitemap.xml")
+def sitemap_xml():
+    db = get_db()
+    urls = [
+        url_for('index', _external=True),
+        url_for('products_page', _external=True),
+        url_for('services_page', _external=True),
+        url_for('delivery_page', _external=True),
+    ]
+    for p in db.execute("SELECT id FROM products WHERE active=1"):
+        urls.append(url_for('product_detail', pid=p['id'], _external=True))
+    xml = ['<?xml version="1.0" encoding="UTF-8"?>',
+           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+    for u in urls:
+        xml.append(f"<url><loc>{u}</loc></url>")
+    xml.append("</urlset>")
+    return Response("\n".join(xml), mimetype="application/xml")
 
 
 # ─────────────────────── Ommaviy sahifalar ───────────────────────
@@ -2088,6 +2297,19 @@ def profile():
     return render_template("profile.html", orders=orders)
 
 
+@app.route("/bildirishnomalar")
+@login_required
+def notifications_page():
+    db = get_db()
+    items = db.execute(
+        "SELECT * FROM notifications WHERE audience='user' AND user_id=? "
+        "ORDER BY id DESC", (session["user_id"],)).fetchall()
+    db.execute("UPDATE notifications SET is_read=1 WHERE audience='user' AND user_id=?",
+              (session["user_id"],))
+    db.commit()
+    return render_template("notifications.html", items=items)
+
+
 # ─────────────────────── Buyurtma ───────────────────────
 
 @app.route("/buyurtma", methods=["GET", "POST"])
@@ -2109,6 +2331,10 @@ def order():
         address = (request.form.get("address") or "").strip()
         note = (request.form.get("note") or "").strip()
 
+        if not address:
+            flash("Yetkazib berish manzilini kiriting — bu maydon majburiy", "error")
+            return redirect(url_for("order", kind=kind, item_id=item_id))
+
         table = "products" if kind == "mahsulot" else "services"
         item = db.execute(f"SELECT * FROM {table} WHERE id=? AND active=1",
                           (item_id,)).fetchone()
@@ -2118,12 +2344,16 @@ def order():
 
         unit_price = eff_price(item) if kind == "mahsulot" else item["price"]
         total = round(unit_price * qty, 2)
-        db.execute("""INSERT INTO orders(user_id,kind,item_id,item_name,color,quantity,
+        cur = db.execute("""INSERT INTO orders(user_id,kind,item_id,item_name,color,quantity,
                       unit,unit_price,total,address,note,created_at)
                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
                    (session["user_id"], kind, item_id, item["name"], color, qty,
                     item["unit"], unit_price, total, address, note,
                     datetime.now().isoformat(timespec="seconds")))
+        oid = cur.lastrowid
+        u = db.execute("SELECT * FROM users WHERE id=?", (session["user_id"],)).fetchone()
+        notify_admin(f"Yangi buyurtma #{oid}",
+                    f"{u['first_name']} — {item['name']} — {fmt_price(total)} so'm")
         db.commit()
         flash("Buyurtmangiz qabul qilindi! Tez orada siz bilan bog'lanamiz.", "ok")
         return redirect(url_for("profile"))
@@ -2143,6 +2373,7 @@ def order_cancel(oid):
         abort(404)
     if o["status"] in ("yangi", "qabul"):
         db.execute("UPDATE orders SET status='bekor' WHERE id=?", (oid,))
+        notify_admin(f"Buyurtma #{oid} bekor qilindi", "Mijoz tomonidan bekor qilindi")
         db.commit()
         flash(f"Buyurtma #{oid} bekor qilindi", "ok")
     else:
@@ -2195,6 +2426,17 @@ def admin_dashboard():
     return render_template("admin/dashboard.html", stats=stats, recent=recent)
 
 
+@app.route("/admin/bildirishnomalar")
+@admin_required
+def admin_notifications():
+    db = get_db()
+    items = db.execute(
+        "SELECT * FROM notifications WHERE audience='admin' ORDER BY id DESC LIMIT 300").fetchall()
+    db.execute("UPDATE notifications SET is_read=1 WHERE audience='admin'")
+    db.commit()
+    return render_template("admin/notifications.html", items=items)
+
+
 # ─────────────────────── Admin: buyurtmalar ───────────────────────
 
 @app.route("/admin/buyurtmalar")
@@ -2241,6 +2483,9 @@ def admin_order_status(oid):
                           VALUES('kirim',?,?,?,?)""",
                        (o["total"], f"Buyurtma #{oid} — {o['item_name']}", oid,
                         datetime.now().isoformat(timespec="seconds")))
+    if st != o["status"]:
+        notify_user(o["user_id"], f"Buyurtma #{oid} holati yangilandi",
+                   f"Yangi holat: {STATUSES[st]} — {o['item_name']}")
     db.commit()
     flash(f"Buyurtma #{oid} holati yangilandi", "ok")
     return redirect(request.referrer or url_for("admin_orders"))
@@ -2271,18 +2516,18 @@ def admin_product_form(pid=None):
         unit = request.form.get("unit") or "dona"
         discount = min(max(request.form.get("discount", type=int) or 0, 0), 90)
         active = 1 if request.form.get("active") else 0
-        img = save_image(request.files.get("image"))
+        img = save_image_b64(request.files.get("image"))
         if not name or cat not in CATEGORIES:
             flash("Nomi va kategoriya to'ldirilishi shart", "error")
         else:
             if p:
                 db.execute("""UPDATE products SET name=?,category=?,description=?,
-                              price=?,unit=?,discount=?,active=?,image=COALESCE(?,image)
+                              price=?,unit=?,discount=?,active=?,image_data=COALESCE(?,image_data)
                               WHERE id=?""",
                            (name, cat, desc, price, unit, discount, active, img, pid))
             else:
                 db.execute("""INSERT INTO products(name,category,description,price,unit,
-                              discount,active,image,created_at) VALUES(?,?,?,?,?,?,?,?,?)""",
+                              discount,active,image_data,created_at) VALUES(?,?,?,?,?,?,?,?,?)""",
                            (name, cat, desc, price, unit, discount, active, img,
                             datetime.now().isoformat(timespec="seconds")))
             db.commit()
@@ -2481,6 +2726,7 @@ def not_found(e):
 
 
 init_db()
+app.secret_key = get_or_create_secret_key()
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=True)
